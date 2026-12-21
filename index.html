@@ -588,7 +588,7 @@ const ALMAC = { opfs: false, dir: null, w: null };
 const CODIGO_WORKER = `
 const H = {};
 let cola = Promise.resolve();
-onmessage = e => { const m = e.data; cola = cola.then(() => proc(m)).catch(err => postMessage({ t: 'error', nombre: m.nombre, msg: String(err && err.message || err) })); };
+onmessage = e => { const m = e.data; cola = cola.then(() => proc(m)).catch(err => postMessage({ t: 'error', op: m.t, nombre: m.nombre, msg: String(err && err.message || err) })); };
 async function proc(m) {
   const dir = await navigator.storage.getDirectory();
   if (m.t === 'prueba') {
@@ -612,7 +612,13 @@ async function prepararAlmacen() {
     });
     ALMAC.w.onmessage = e => {
       const m = e.data;
-      if (m.t === 'error') { REC.error = m.msg; toast('Problema al guardar el video: ' + m.msg); pintarRec(); }
+      if (m.t === 'error') {
+        REC.error = m.msg;
+        // si no se puede seguir escribiendo (casi siempre: teléfono sin espacio), se cierra el video para no perder lo grabado
+        if ((m.op === 'escribir' || m.op === 'abrir') && REC.activo) { detener(); toast('Se detuvo la grabación: el teléfono parece no tener más espacio. El video quedó guardado hasta este momento.'); }
+        else toast('Problema al guardar el video: ' + m.msg);
+        pintarRec();
+      }
       if (m.t === 'cerrado') { REC.abiertos.delete(m.nombre); if (HOJA && HOJA.tab === 'grabacion') llenarVideos(); revisarPendientes(); }
     };
     if (navigator.storage.persist) navigator.storage.persist().catch(() => {});
@@ -649,7 +655,7 @@ function iniciarSegmento() {
   const nombre = nombreArchivo(), modo = ALMAC.opfs ? 'opfs' : 'mem';
   const seg = { nombre, modo, inicio: Date.now(), bytes: 0, trozos: [], cadena: Promise.resolve() };
   if (modo === 'opfs') { ALMAC.w.postMessage({ t: 'abrir', nombre }); REC.abiertos.add(nombre); }
-  const kbps = CFG.calidad === '1080' ? 8000 : 4000;
+  const kbps = { '1080': 8000, '720': 4000, '720L': 2300 }[CFG.calidad] || 4000;
   let rec;
   try { rec = new MediaRecorder(REC.stream, { mimeType: REC.mime, videoBitsPerSecond: kbps * 1000, audioBitsPerSecond: 128000 }); }
   catch (e) { toast('Este navegador no pudo iniciar la grabación: ' + e.message); REC.activo = false; pintarRec(); return; }
@@ -686,8 +692,10 @@ async function grabar() {
   const audio = CAM.stream.getAudioTracks(), tipo = elegirTipo(audio.length > 0);
   if (!tipo) { toast('Este navegador no tiene un formato de video compatible'); return; }
   [REC.mime, REC.ext] = tipo;
+  // Chrome normal informa siempre unos 10 GB (no es el espacio real). Si informa mucho menos,
+  // la app está abierta en incógnito o dentro de otra app (WhatsApp), donde el espacio es muy chico.
   const libre = await espacioLibre();
-  if (libre != null && libre < 1.5e9) toast(`Ojo: queda poco espacio (${mb(libre)})`);
+  if (libre != null && libre < 2e9) toast(`Aquí la app tiene muy poco espacio (${mb(libre)}). Ábrela en Chrome normal, no en incógnito ni dentro de WhatsApp.`);
   REC.stream = new MediaStream([...lienzo.captureStream(30).getVideoTracks(), ...audio]);
   REC.activo = true; REC.inicio = Date.now(); REC.bytes = 0; REC.error = '';
   iniciarSegmento(); despertar(); pintarRec();
@@ -886,7 +894,7 @@ const HOJAS = {
   grabacion() {
     const tipo = elegirTipo(true);
     return { html: `${!ALMAC.opfs ? '<p class="alerta">Este navegador no permite guardar dentro de la app: cada video se descargará al terminar el set o al detener. Con Chrome actualizado se guarda de forma continua y más segura.</p>' : ''}
-      <div class="fila2"><label class="f"><span>Calidad</span><select data-cfg="calidad" ${REC.activo ? 'disabled' : ''}><option value="720" ${CFG.calidad === '720' ? 'selected' : ''}>720p · cerca de 1,8 GB por hora</option><option value="1080" ${CFG.calidad === '1080' ? 'selected' : ''}>1080p · cerca de 3,6 GB por hora</option></select></label>
+      <div class="fila2"><label class="f"><span>Calidad</span><select data-cfg="calidad" ${REC.activo ? 'disabled' : ''}><option value="720L" ${CFG.calidad === '720L' ? 'selected' : ''}>720p liviano · cerca de 1 GB por hora</option><option value="720" ${CFG.calidad === '720' ? 'selected' : ''}>720p · cerca de 1,8 GB por hora</option><option value="1080" ${CFG.calidad === '1080' ? 'selected' : ''}>1080p · cerca de 3,6 GB por hora</option></select></label>
       <label class="f"><span>Formato</span><input value="${tipo ? (tipo[1] === 'mp4' ? 'MP4 (se abre en cualquier lado)' : 'WebM (YouTube y VLC lo abren)') : 'No disponible'}" disabled></label></div>
       <label class="sw"><input type="checkbox" data-cfg="porSet" ${CFG.porSet ? 'checked' : ''}><span><b>Un archivo por set</b><small>Al terminar cada set, el video se corta solo y sigue grabando en un archivo nuevo.</small></span></label>
       <h3>Videos guardados en la app</h3><div id="listaVideos"><p class="nota">Cargando…</p></div>
@@ -950,12 +958,13 @@ function pintarHoja() {
 }
 async function llenarVideos() {
   const el = $('#listaVideos'); if (!el) return;
-  const vs = await listarVideos(), libre = await espacioLibre();
+  const vs = await listarVideos(), libre = await espacioLibre(), total = vs.reduce((a, v) => a + Math.max(0, v.size), 0);
   if (!$('#listaVideos')) return;
   el.innerHTML = (vs.length ? vs.map(v => `<div class="item"><div><b>${esc(v.n)}</b><small>${v.size < 0 ? 'grabando…' : mb(v.size)}</small></div>${v.size < 0 ? '' : `<button class="btn chico" data-a="bajarVideo" data-n="${esc(v.n)}">Descargar</button><button class="btn chico" data-a="borrarVideo" data-n="${esc(v.n)}">Borrar</button>`}</div>`).join('')
     + (vs.some(v => v.size >= 0) ? '<div class="botonera" style="margin-top:10px"><button class="btn" data-a="bajarTodos">Descargar todos</button></div>' : '')
     : `<p class="nota">${ALMAC.opfs ? 'Aún no hay videos.' : 'Los videos se descargan directamente al terminar cada uno.'}</p>`)
-    + (libre != null ? `<p class="nota">Espacio disponible para grabar: ${mb(libre)}. Después de descargar un video, bórralo de la app para liberar espacio.</p>` : '');
+    + `<p class="nota">${vs.length ? `Los videos guardados en la app ocupan ${mb(total)}. ` : ''}El límite real es el espacio libre del teléfono (Ajustes de Android → Almacenamiento). Después de descargar un video, bórralo de aquí: mientras no lo borres, ocupa el doble.</p>`
+    + (libre != null && libre < 2e9 ? `<p class="alerta">En esta ventana la app tiene muy poco espacio (${mb(libre)}). Ábrela en Chrome normal o instalada, no en incógnito ni dentro de WhatsApp.</p>` : '');
 }
 function aplicarCampo(k, el) {
   const v = el.type === 'checkbox' ? el.checked : el.value;
@@ -974,7 +983,7 @@ function aplicarCampo(k, el) {
 }
 function aplicarCfg(k, el) {
   if (k === 'porSet') CFG.porSet = el.checked;
-  else if (k === 'calidad') { if (REC.activo) return; CFG.calidad = el.value === '1080' ? '1080' : '720'; fijarTamano(); }
+  else if (k === 'calidad') { if (REC.activo) return; CFG.calidad = ['1080', '720', '720L'].includes(el.value) ? el.value : '720'; fijarTamano(); }
   else if (k === 'escala') { CFG.escala = +el.value || 1; fijarTamano(); }
   LS.set('graba_cfg', CFG);
 }
