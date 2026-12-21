@@ -5,6 +5,16 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#000000">
 <title>Alborada Graba</title>
+<link rel="manifest" id="manifiesto" href="manifest.webmanifest">
+<link rel="icon" id="favicon" href="icono-192.png">
+<link rel="apple-touch-icon" id="appleIcon" href="icono-192.png">
+<script>
+/* el segundo celular se instala como una app aparte: «Alborada Control» */
+if (/[?&]modo=control(&|$)/.test(location.search)) {
+  document.getElementById('manifiesto').href = 'manifest-control.webmanifest';
+  document.getElementById('favicon').href = document.getElementById('appleIcon').href = 'control-192.png';
+}
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@500;600;700&display=swap" rel="stylesheet">
@@ -187,7 +197,7 @@ body.m-control .girar{display:none!important}
     <h1>Graba el partido con el marcador</h1>
     <p>El marcador, la rotación y los avisos quedan dentro del video. Los botones que tocas no se graban. Todo se guarda en este teléfono, sin internet.</p>
     <p id="iniEstado"></p>
-    <div class="botonera"><button class="btn pri" data-a="activarCam">Activar cámara</button><button class="btn" data-a="menu">Configurar partido</button></div>
+    <div class="botonera"><button class="btn pri" data-a="activarCam">Activar cámara</button><button class="btn" data-a="menu">Configurar partido</button><button class="btn" data-a="instalar" hidden>Instalar en el celular</button></div>
     <div id="iniVideos"></div>
   </div></div>
 </div>
@@ -771,7 +781,7 @@ function pintarUI() {
 function montarControl() {
   document.body.classList.add('m-control');
   const c = document.createElement('div'); c.className = 'ctl'; c.id = 'ctl';
-  c.innerHTML = `<div class="ctl-top"><span id="enlEst" class="chipE"></span><span id="grabEst" class="chipE"></span><button class="ico2" data-a="menu">Ajustes</button></div>
+  c.innerHTML = `<div class="ctl-top"><span id="enlEst" class="chipE"></span><span id="grabEst" class="chipE"></span><button class="ico2" data-a="menu">Ajustes</button><button class="btn pri chico" data-a="instalar" hidden>Instalar app</button></div>
     <div class="ctl-prev"></div>
     <div id="ctlAviso"></div>
     <div class="ctl-eq"><button class="eqb" data-a="punto" data-t="A"></button><button class="eqb" data-a="punto" data-t="B"></button></div>
@@ -1156,6 +1166,17 @@ async function conectarEnlace(manual) {
   sondearEnlace();
 }
 addEventListener('online', () => { if (ENL.on) { bucleEnlace(); sondearEnlace(); } });
+
+/* ---------- instalar como app (Chrome avisa cuando se puede) ---------- */
+let instalador = null;
+const botonesInstalar = on => document.querySelectorAll('[data-a="instalar"]').forEach(b => { b.hidden = !on; });
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); instalador = e; botonesInstalar(true); });
+addEventListener('appinstalled', () => { instalador = null; botonesInstalar(false); toast('App instalada: ábrela desde su ícono'); });
+ACC.instalar = async () => {
+  if (!instalador) { toast('Usa el menú ⋮ de Chrome → Instalar app'); return; }
+  instalador.prompt(); try { await instalador.userChoice; } catch (e) {}
+  instalador = null; botonesInstalar(false);
+};
 
 /* ============================================================
    Arranque
