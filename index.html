@@ -122,6 +122,41 @@ fieldset.eqf legend{padding:0 6px;font-weight:700}
 .marca button{width:40px;height:40px;border-radius:10px;border:1px solid var(--line);background:transparent;font-size:18px}
 .alerta{background:rgba(229,38,47,.12);border:1px solid rgba(229,38,47,.5);border-radius:12px;padding:10px 12px;font-size:14px;margin:0 0 10px}
 .pasos{padding-left:20px;color:var(--mute);font-size:14px;margin:6px 0}.pasos li{margin:4px 0}
+
+/* estado del enlace entre celulares */
+.chipE{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:5px 11px;border-radius:999px;background:rgba(0,0,0,.6);border:1px solid rgba(255,255,255,.3);font-size:13px;font-weight:600;white-space:nowrap}
+.chipE i{width:9px;height:9px;border-radius:50%;background:var(--mute);flex:none}
+.chipE.ok i{background:var(--ok)}.chipE.bad i{background:var(--rec)}
+.chipE.grab i{background:var(--rec);animation:late 1s steps(2) infinite}
+.solo{font-size:13px;color:#fff;background:rgba(0,0,0,.6);padding:6px 12px;border-radius:999px}
+
+/* modo control (segundo celular) */
+body.m-control{overflow:auto;background:#0f1115}
+body.m-control #ui{display:none}
+.ctl{display:flex;flex-direction:column;gap:10px;min-height:100dvh;padding:10px max(10px,env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));max-width:760px;margin:0 auto}
+.ctl-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ctl-top .chipE{background:var(--panel2);border-color:var(--line)}
+.ico2{margin-left:auto;min-height:40px;padding:6px 14px;border-radius:10px;border:1px solid var(--line);background:var(--panel);font-weight:600}
+.ctl-prev{border-radius:12px;overflow:hidden;background:#000;aspect-ratio:16/9}
+body.m-control #lienzo{position:static;display:block;width:100%;height:100%}
+.ctl-aviso{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:10px 12px}
+.ctl-aviso>div{flex:1 1 150px}.ctl-aviso small{display:block;color:var(--mute);font-size:13px}
+.ctl-aviso [data-cd]{font:800 20px/1 var(--fc);color:#ffd23f;margin-left:8px}
+.ctl-eq{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;flex:1;min-height:170px}
+.eqb{border:0;border-radius:18px;background:var(--panel);border-top:7px solid var(--c);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:10px 6px;position:relative}
+.eqb .n{font:800 26px/1 var(--fc);text-transform:uppercase}
+.eqb .p{font:800 clamp(60px,17vh,140px)/.95 var(--fc);font-variant-numeric:tabular-nums}
+.eqb small{color:var(--mute);font-size:13px}
+.eqb .bal{position:absolute;top:10px;right:10px;width:26px;height:26px}.eqb .bal svg{width:100%;height:100%}
+.eqb:disabled{opacity:.45}
+.eqb:active:not(:disabled){background:var(--panel2)}
+.ctl-acc{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.ctl-acc button{min-height:54px;border-radius:12px;border:1px solid var(--line);background:var(--panel);font-size:13px;font-weight:600;line-height:1.15;padding:4px}
+.ctl-acc .mk{background:#ffd23f;color:#111;border-color:transparent}
+body.m-control .chips{justify-content:flex-start}
+body.m-control .chips span{color:var(--ink);text-shadow:none}
+body.m-control .girar{display:none!important}
+@media (orientation:landscape) and (max-height:520px){.ctl-prev{display:none}}
 </style>
 </head>
 <body>
@@ -131,12 +166,14 @@ fieldset.eqf legend{padding:0 6px;font-weight:700}
   <button class="pto izq" data-a="punto" data-lado="izq" hidden></button>
   <button class="pto der" data-a="punto" data-lado="der" hidden></button>
   <div class="arriba">
+    <span id="enlChip" class="chipE" hidden></span>
     <button id="bRec" class="rec" data-a="rec"><i></i><span>Grabar</span></button>
     <button class="ico" data-a="menu" aria-label="Ajustes">☰</button>
   </div>
   <div class="abajo">
     <div id="chips" class="chips" hidden></div>
     <button id="bFase" class="fase" hidden></button>
+    <span id="soloGraba" class="solo" hidden>Los puntos los anota el otro celular</span>
     <div class="barra">
       <button id="tIzq" data-a="tiempo" data-lado="izq">Tiempo</button>
       <button id="bCambio" data-a="cambio">Cambio</button>
@@ -162,7 +199,10 @@ fieldset.eqf legend{padding:0 6px;font-weight:700}
    Utilidades
    ============================================================ */
 const $ = (s, r = document) => r.querySelector(s);
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const Q = new URLSearchParams(location.search);
+const MODO = Q.get('modo') === 'control' ? 'control' : 'grabar';   // grabar = celular con cámara · control = segundo celular
+const LOCAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+const esc =s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const otro = t => t === 'A' ? 'B' : 'A';
 const clon = o => JSON.parse(JSON.stringify(o));
 const LS = {
@@ -191,7 +231,8 @@ function bajar(blob, nombre) {
 const Z6 = () => [null, null, null, null, null, null];
 function estadoNuevo(prev) {
   const S = {
-    v: 2, mid: Date.now().toString(36),
+    v: 3, mid: Date.now().toString(36), rev: (prev && prev.rev || 0) + 1, tc: 0, by: '',
+    mk: prev ? clon(prev.mk || []) : [], pila: [], grab: prev ? clon(prev.grab || { on: false, t: 0 }) : { on: false, t: 0 },
     info: { evento: '', categoria: '', fase: '', lugar: '' },
     cfg: { mejorDe: 3, pts: 25, ptsDec: 15 },
     lado: 'A',
@@ -216,13 +257,21 @@ function normalizar(s) {
   const A = s.eq.A;
   for (const f of ['form', 'rot']) if (!Array.isArray(A[f]) || A[f].length !== 6) A[f] = Z6();
   if (!Array.isArray(A.jug)) A.jug = [];
-  if (!Array.isArray(s.sets)) s.sets = [];
+  for (const k of ['sets', 'mk', 'pila']) if (!Array.isArray(s[k])) s[k] = [];
+  if (!s.grab || typeof s.grab !== 'object') s.grab = { on: false, t: 0 };
+  if (!['A', 'B'].includes(s.lado)) s.lado = 'A';
+  if (s.msg && !['A', 'B'].includes(s.msg.c)) s.msg.c = 'A';
+  s.rev = Number(s.rev) || 0;
   return s;
 }
 let S = normalizar(LS.get('graba_estado', null)) || estadoNuevo(null);
 const CFG = { calidad: '720', porSet: true, escala: 1, ...LS.get('graba_cfg', {}) };
-let MARCAS = LS.get('graba_marcas', []);
-let PILA = LS.get('graba_pila', []);
+const DEV = LS.get('graba_dev', null) || (() => { const d = Math.random().toString(36).slice(2, 8); LS.set('graba_dev', d); return d; })();
+{ // marcas de la versión anterior (guardadas aparte) pasan al partido
+  const viejas = LS.get('graba_marcas', null);
+  if (Array.isArray(viejas) && viejas.length && !S.mk.length) S.mk = viejas.map(m => ({ id: String(m.id), h: m.hora, set: m.set, A: m.A, B: m.B, nota: m.nota || '' }));
+  try { localStorage.removeItem('graba_marcas'); localStorage.removeItem('graba_pila'); } catch (e) {}
+}
 
 /* ============================================================
    Reglas de juego
@@ -247,7 +296,7 @@ function etiqueta(S) {
   const r = racha(s.sec); if (r && r.k >= 4) return { t: r.t, txt: `${r.k} puntos seguidos` };
   return null;
 }
-let avisoPend = '', cortePend = false;
+let avisoPend = '';
 function rotar(S, dir) {
   const eq = S.eq.A; if (!hayRot(eq)) return;
   eq.rot = dir > 0 ? eq.rot.slice(1).concat(eq.rot[0]) : [eq.rot[5]].concat(eq.rot.slice(0, 5));
@@ -264,7 +313,6 @@ function punto(S, t) {
 function cerrarSet(S, t) {
   const s = S.set; S.sets.push({ A: s.A, B: s.B });
   S.fase = ganados(S, t) >= necesarios(S) ? 'final' : 'entre'; S.msg = null;
-  cortePend = true;
 }
 function comenzar(S, saca) {
   if (S.fase === 'entre') { S.set = { n: S.set.n + 1, A: 0, B: 0, sec: '', saca, inicio: saca }; S.lado = otro(S.lado); }
@@ -288,21 +336,30 @@ const restante = ahora => Math.max(0, Math.ceil(((S.msg.dur || 8) * 1000 - (ahor
 
 /* ---------- hacer / deshacer ---------- */
 function foto() { const A = S.eq.A; return JSON.stringify({ set: S.set, sets: S.sets, fase: S.fase, lado: S.lado, rot: A.rot, lib: A.lib, tA: A.t, tB: S.eq.B.t }); }
+// Cada cambio sube el número de versión (rev); el otro celular toma siempre la versión más nueva.
+function trasCambio(prevFase) {
+  if (MODO !== 'grabar') return;
+  if (S.fase === 'juego') { clearTimeout(REC.tCorte); REC.tCorte = 0; }
+  else if (prevFase === 'juego' && CFG.porSet && REC.activo) { clearTimeout(REC.tCorte); REC.tCorte = setTimeout(() => cortarArchivo(), 8000); }
+}
+function guardado(prevFase) {
+  S.rev++; S.tc = Date.now(); S.by = DEV;
+  LS.set('graba_estado', S); trasCambio(prevFase); capaSucia = true; pintarUI(); empujar();
+}
 function hacer(fn, conPila = true) {
-  const f = foto();
+  const f = foto(), prev = S.fase;
   if (fn(S) === false) return false;
-  if (conPila) { PILA.push(f); if (PILA.length > 100) PILA.shift(); LS.set('graba_pila', PILA); }
-  LS.set('graba_estado', S); capaSucia = true; pintarUI();
+  if (conPila) { S.pila.push(f); if (S.pila.length > 20) S.pila.shift(); }
+  guardado(prev);
   if (avisoPend) { toast(avisoPend); avisoPend = ''; }
-  if (cortePend) { cortePend = false; if (CFG.porSet && REC.activo) setTimeout(() => cortarArchivo(), 8000); }
   return true;
 }
 function deshacer() {
-  if (!PILA.length) { toast('No hay nada que deshacer'); return; }
-  const o = JSON.parse(PILA.pop()); LS.set('graba_pila', PILA);
+  if (!S.pila.length) { toast('No hay nada que deshacer'); return; }
+  const prev = S.fase, o = JSON.parse(S.pila.pop());
   Object.assign(S, { set: o.set, sets: o.sets, fase: o.fase, lado: o.lado, msg: null });
   S.eq.A.rot = o.rot; S.eq.A.lib = o.lib; S.eq.A.t = o.tA; S.eq.B.t = o.tB;
-  LS.set('graba_estado', S); capaSucia = true; pintarUI(); toast('Deshecho');
+  guardado(prev); toast('Deshecho');
 }
 
 /* ============================================================
@@ -472,7 +529,13 @@ function cuadro() {
   if (ahora - ultCuadro < 30) return;
   ultCuadro = ahora;
   const mv = msgVivo(ahora);
-  if (capaSucia || mv !== ultMv || (mv && (ahora - S.msg.t < 500 || ahora - ultCapa > 250))) { dibujarCapa(ahora); if (mv !== ultMv) { ultMv = mv; pintarUI(); } }
+  const redibujar = capaSucia || mv !== ultMv || (mv && (ahora - S.msg.t < 500 || ahora - ultCapa > 250));
+  if (redibujar) { dibujarCapa(ahora); if (mv !== ultMv) { ultMv = mv; pintarUI(); } }
+  if (MODO === 'control') {   // vista previa del marcador: solo se dibuja cuando algo cambia
+    if (!redibujar) return;
+    const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#2a3340'); g.addColorStop(1, '#151a21');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); ctx.drawImage(capa, 0, 0); return;
+  }
   const vw = video.videoWidth, vh = video.videoHeight;
   if (CAM.stream && vw) { const k = Math.max(W / vw, H / vh), sw = W / k, sh = H / k; ctx.drawImage(video, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, W, H); }
   else { ctx.fillStyle = '#101317'; ctx.fillRect(0, 0, W, H); ctx.fillStyle = '#3a414d'; ctx.font = fuente(700, 1.6); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('CÁMARA APAGADA', W / 2, H / 2); ctx.textAlign = 'left'; }
@@ -567,7 +630,7 @@ function elegirTipo(conAudio) { if (!window.MediaRecorder) return null; return (
 const limpio = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '').slice(0, 8) || 'EQ';
 function nombreArchivo() {
   const d = new Date(), f = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
-  const parte = S.fase === 'previa' ? 'previa' : S.fase === 'entre' ? 'set' + (S.set.n + 1) : S.fase === 'final' ? 'final' : 'set' + S.set.n;
+  const parte = S.fase === 'previa' ? 'set1' : S.fase === 'entre' ? 'set' + (S.set.n + 1) : S.fase === 'final' ? 'final' : 'set' + S.set.n;
   const base = `${f}_${limpio(S.eq.A.corto)}-vs-${limpio(S.eq.B.corto)}_${parte}`;
   let n = base, k = 2; while (REC.usados.has(n + '.' + REC.ext)) n = `${base}_${k++}`;
   n += '.' + REC.ext; REC.usados.add(n); return n;
@@ -596,6 +659,16 @@ function iniciarSegmento() {
   rec.onerror = e => { REC.error = (e.error && e.error.message) || 'error de grabación'; toast('La grabación tuvo un problema: ' + REC.error); pintarRec(); };
   rec.start(2000);
   REC.rec = rec; REC.seg = seg;
+  // registro de cada video con su hora real de inicio, para ubicar las jugadas marcadas (también las del otro celular)
+  const segs = LS.get('graba_segs', []);
+  const ab = segs.find(x => !x.fin); if (ab) ab.fin = seg.inicio;
+  segs.push({ nombre, inicio: seg.inicio }); LS.set('graba_segs', segs.slice(-80));
+}
+function cerrarRegistro() { const segs = LS.get('graba_segs', []); for (const x of segs) if (!x.fin) x.fin = Date.now(); LS.set('graba_segs', segs); }
+function ubicar(m) {
+  const segs = LS.get('graba_segs', []);
+  for (let i = segs.length - 1; i >= 0; i--) { const s = segs[i]; if (m.h >= s.inicio && m.h <= (s.fin || Date.now())) return { archivo: s.nombre, seg: (m.h - s.inicio) / 1000 }; }
+  return null;
 }
 async function grabar() {
   if (!CAM.stream) { toast('Primero activa la cámara'); return; }
@@ -608,13 +681,15 @@ async function grabar() {
   REC.stream = new MediaStream([...lienzo.captureStream(30).getVideoTracks(), ...audio]);
   REC.activo = true; REC.inicio = Date.now(); REC.bytes = 0; REC.error = '';
   iniciarSegmento(); despertar(); pintarRec();
+  if (REC.activo) hacer(S => { S.grab = { on: true, t: REC.inicio }; }, false);
 }
 function detener() {
-  REC.activo = false;
+  REC.activo = false; clearTimeout(REC.tCorte);
   if (REC.rec && REC.rec.state !== 'inactive') REC.rec.stop();
-  REC.rec = null; REC.seg = null;
+  REC.rec = null; REC.seg = null; cerrarRegistro();
   if (REC.stream) REC.stream.getVideoTracks().forEach(t => t.stop());
   pintarRec(); revisarPendientes();
+  hacer(S => { S.grab = { on: false, t: 0 }; }, false);
 }
 function cortarArchivo() {
   if (!REC.activo || !REC.rec) return;
@@ -622,6 +697,7 @@ function cortarArchivo() {
   if (viejo.state !== 'inactive') viejo.stop();
 }
 function pintarRec() {
+  if (MODO === 'control') { pintarGrabOtro(); return; }
   const b = $('#bRec'), s = b.querySelector('span');
   b.classList.toggle('on', REC.activo); b.classList.toggle('ojo', REC.activo && Date.now() < REC.confirma);
   if (!REC.activo) s.textContent = CAM.stream ? 'Grabar' : 'Grabar (activa la cámara)';
@@ -640,21 +716,23 @@ addEventListener('beforeunload', e => { if (REC.activo) { e.preventDefault(); e.
    ============================================================ */
 const ETIQUETAS = ['Ataque', 'Saque', 'Recepción', 'Bloqueo', 'Defensa', 'Error'];
 let chipsT;
+// Las marcas guardan la hora real; el celular que graba las ubica en el minuto de cada video.
 function marcar() {
-  const seg = REC.activo ? REC.seg : null;
-  const m = { id: Date.now(), hora: Date.now(), archivo: seg ? seg.nombre : null, seg: seg ? (Date.now() - seg.inicio) / 1000 : null, set: S.set.n, A: S.set.A, B: S.set.B, nota: '' };
-  MARCAS.push(m); LS.set('graba_marcas', MARCAS);
+  const m = { id: Date.now().toString(36) + DEV.slice(0, 3), h: Date.now(), set: S.set.n, A: S.set.A, B: S.set.B, nota: '' };
+  hacer(S => { S.mk.push(m); if (S.mk.length > 150) S.mk.shift(); }, false);
   if (navigator.vibrate) navigator.vibrate([20, 40, 20]);
+  const u = MODO === 'grabar' ? ubicar(m) : null;
   const ch = $('#chips');
-  ch.innerHTML = `<span>${m.seg != null ? 'Marcada en ' + fmtT(m.seg) : 'Marcada (sin grabar)'} ·</span>${ETIQUETAS.map(t => `<button data-a="nota" data-id="${m.id}" data-v="${t}">${t}</button>`).join('')}`;
+  ch.innerHTML = `<span>${u ? 'Marcada en ' + fmtT(u.seg) : 'Jugada marcada'} ·</span>${ETIQUETAS.map(t => `<button data-a="nota" data-id="${m.id}" data-v="${t}">${t}</button>`).join('')}`;
   ch.hidden = false; clearTimeout(chipsT); chipsT = setTimeout(() => { ch.hidden = true; }, 6000);
 }
 function textoMarcas() {
   const A = S.eq.A, B = S.eq.B;
   let out = `Jugadas marcadas · ${A.nombre} vs ${B.nombre}\n`, arch;
-  for (const m of MARCAS) {
-    if (m.archivo !== arch) { arch = m.archivo; out += `\n${arch ? 'Video: ' + arch : 'Sin grabar (hora del reloj)'}\n`; }
-    out += `  ${m.seg != null ? fmtT(m.seg) : hora(m.hora)}  Set ${m.set} · ${A.corto} ${m.A}-${m.B} ${B.corto}${m.nota ? '  ' + m.nota : ''}\n`;
+  for (const m of S.mk) {
+    const u = MODO === 'grabar' ? ubicar(m) : null, a = u ? u.archivo : null;
+    if (a !== arch || out.endsWith('vs ' + B.nombre + '\n')) { arch = a; out += `\n${a ? 'Video: ' + a : 'Hora del reloj (sin video asociado en este celular)'}\n`; }
+    out += `  ${u ? fmtT(u.seg) : hora(m.h)}  Set ${m.set} · ${A.corto} ${m.A}-${m.B} ${B.corto}${m.nota ? '  ' + m.nota : ''}\n`;
   }
   return out;
 }
@@ -663,24 +741,69 @@ function textoMarcas() {
    Botones sobre el video
    ============================================================ */
 function pintarUI() {
+  capaSucia = true;
+  if (MODO === 'control') { pintarControl(); return; }
   const L = S.lado, R = otro(L), jugando = S.fase === 'juego', ahora = Date.now();
+  // "solo grabar": los botones aparecen igual si el enlace lleva un rato sin señal (respaldo)
+  const botones = ENL.rol !== 'graba' || !ENL.on || ENL.fallos >= 8;
   [['.pto.izq', L], ['.pto.der', R]].forEach(([q, t]) => {
     const b = $(q), e = S.eq[t];
-    b.innerHTML = `+1<small>${esc(e.corto)}</small>`; b.style.setProperty('--c', e.color); b.style.setProperty('--tc', tinta(e.color)); b.hidden = !jugando;
+    b.innerHTML = `+1<small>${esc(e.corto)}</small>`; b.style.setProperty('--c', e.color); b.style.setProperty('--tc', tinta(e.color)); b.hidden = !jugando || !botones;
     b.setAttribute('aria-label', 'Punto para ' + e.nombre);
   });
+  $('.barra').hidden = !botones; $('#soloGraba').hidden = botones;
   [['#tIzq', L], ['#tDer', R]].forEach(([q, t]) => { const b = $(q); b.textContent = `Tiempo ${S.eq[t].corto} ${S.eq[t].t}/2`; b.disabled = !jugando || S.eq[t].t >= 2; });
   $('#bCambio').disabled = !(jugando || S.fase === 'entre') || !hayRot(S.eq.A);
-  $('#bDes').disabled = !PILA.length;
+  $('#bDes').disabled = !S.pila.length;
   const bf = $('#bFase'); bf.hidden = false;
-  if (S.fase === 'previa') { bf.textContent = 'Comenzar partido'; bf.dataset.a = 'comenzar'; }
+  if (S.fase === 'final') { bf.textContent = 'Videos y jugadas'; bf.dataset.a = 'videos'; }
+  else if (!botones) bf.hidden = true;
+  else if (S.fase === 'previa') { bf.textContent = 'Comenzar partido'; bf.dataset.a = 'comenzar'; }
   else if (S.fase === 'entre') { bf.textContent = `Comenzar set ${S.set.n + 1}`; bf.dataset.a = 'comenzar'; }
-  else if (S.fase === 'final') { bf.textContent = 'Videos y jugadas'; bf.dataset.a = 'videos'; }
   else if (msgVivo(ahora) && S.msg.k === 'tiempo') { bf.textContent = 'Reanudar juego'; bf.dataset.a = 'fintiempo'; }
   else bf.hidden = true;
   const ie = $('#iniEstado');
   ie.textContent = S.fase === 'previa' ? '' : `Partido guardado: ${S.eq.A.corto} ${S.set.A}–${S.set.B} ${S.eq.B.corto}, set ${S.set.n}. Sigue donde quedó.`;
-  pintarRec(); capaSucia = true;
+  pintarRec(); pintarEnlace();
+}
+
+/* ---------- modo control: segundo celular ---------- */
+function montarControl() {
+  document.body.classList.add('m-control');
+  const c = document.createElement('div'); c.className = 'ctl'; c.id = 'ctl';
+  c.innerHTML = `<div class="ctl-top"><span id="enlEst" class="chipE"></span><span id="grabEst" class="chipE"></span><button class="ico2" data-a="menu">Ajustes</button></div>
+    <div class="ctl-prev"></div>
+    <div id="ctlAviso"></div>
+    <div class="ctl-eq"><button class="eqb" data-a="punto" data-t="A"></button><button class="eqb" data-a="punto" data-t="B"></button></div>
+    <div class="ctl-acc"><button id="cTA" data-a="tiempo" data-t="A"></button><button id="cTB" data-a="tiempo" data-t="B"></button><button id="cCam" data-a="cambio">Cambio</button><button class="mk" data-a="marcar">★ Marcar</button><button id="cDes" data-a="deshacer">↶ Deshacer</button></div>`;
+  document.body.insertBefore(c, $('#hoja'));
+  c.querySelector('.ctl-prev').appendChild(lienzo);
+  c.appendChild($('#chips'));
+}
+function pintarControl() {
+  const s = S.set, jugando = S.fase === 'juego', ahora = Date.now();
+  for (const t of ['A', 'B']) {
+    const e = S.eq[t], b = $(`.eqb[data-t="${t}"]`);
+    b.style.setProperty('--c', e.color); b.disabled = !jugando;
+    b.innerHTML = `<span class="n">${esc(e.corto)}</span><span class="p">${esc(s[t])}</span><small>Sets ${ganados(S, t)} · Tiempos ${e.t}/2</small>${jugando && s.saca === t ? `<span class="bal">${BALON}</span>` : ''}`;
+    const bt = $('#cT' + t); bt.textContent = `Tiempo ${e.corto}`; bt.disabled = !jugando || e.t >= 2;
+  }
+  $('#cCam').disabled = !(jugando || S.fase === 'entre') || !hayRot(S.eq.A);
+  $('#cDes').disabled = !S.pila.length;
+  const A = S.eq.A, B = S.eq.B, gA = ganados(S, 'A'), gB = ganados(S, 'B');
+  let h = '';
+  if (S.fase === 'previa') h = `<div><b>Partido sin comenzar</b><small>${esc(A.nombre)} vs ${esc(B.nombre)}</small></div><button class="btn" data-a="menu">Configurar</button><button class="btn pri" data-a="comenzar">Comenzar</button>`;
+  else if (S.fase === 'entre') { const u = S.sets[S.sets.length - 1]; h = `<div><b>Fin del set ${s.n}</b><small>${esc(A.corto)} ${u.A}–${u.B} ${esc(B.corto)} · Sets ${gA}–${gB}</small></div><button class="btn pri" data-a="comenzar">Comenzar set ${s.n + 1}</button>`; }
+  else if (S.fase === 'final') h = `<div><b>Partido terminado</b><small>${gA === gB ? 'Empate' : 'Gana ' + esc(gA > gB ? A.nombre : B.nombre)} · ${gA}–${gB}</small></div><button class="btn" data-a="deshacer">Deshacer</button><button class="btn pri" data-a="nuevo">Nuevo partido</button>`;
+  else if (msgVivo(ahora) && S.msg.k === 'tiempo') h = `<div><b>Tiempo ${esc((S.eq[S.msg.c] || A).corto)}</b><span data-cd>${fmtSeg(restante(ahora))}</span></div><button class="btn" data-a="fintiempo">Reanudar juego</button>`;
+  const av = $('#ctlAviso'); av.className = h ? 'ctl-aviso' : ''; av.innerHTML = h;
+  pintarEnlace(); pintarGrabOtro();
+}
+function pintarGrabOtro() {
+  const el = $('#grabEst'); if (!el) return;
+  const on = S.grab && S.grab.on;
+  el.className = 'chipE ' + (on ? 'grab' : '');
+  el.innerHTML = `<i></i>${on ? 'Grabando · ' + fmtT((Date.now() - S.grab.t) / 1000) : 'El otro celular no está grabando'}`;
 }
 async function revisarPendientes() {
   const vs = await listarVideos(), n = vs.filter(v => !REC.abiertos.has(v.n)).length;
@@ -691,7 +814,8 @@ async function revisarPendientes() {
    Hoja de ajustes
    ============================================================ */
 let HOJA = null, ultTab = 'partido';
-const TABS = [['partido', 'Partido'], ['equipos', 'Equipos'], ['formacion', 'Formación'], ['pantalla', 'Pantalla'], ['grabacion', 'Grabación'], ['marcas', 'Jugadas']];
+const TABS = [['partido', 'Partido'], ['equipos', 'Equipos'], ['formacion', 'Formación'], ['pantalla', 'Pantalla']]
+  .concat(MODO === 'grabar' ? [['grabacion', 'Grabación']] : []).concat([['marcas', 'Jugadas'], ['enlace', 'Enlace']]);
 function abrirHoja(tab, extra) { HOJA = { tab, extra }; if (TABS.some(x => x[0] === tab)) ultTab = tab; pintarHoja(); }
 function cerrarHoja() { HOJA = null; $('#hoja').innerHTML = ''; }
 function parseNomina(txt) {
@@ -762,10 +886,25 @@ const HOJAS = {
   },
   marcas() {
     const A = S.eq.A, B = S.eq.B;
-    if (!MARCAS.length) return { html: '<p class="nota">Toca ★ Marcar durante el partido cuando pase una jugada que quieras revisar. Aquí aparecerá el minuto exacto dentro de cada video.</p>' };
-    return { html: `<p class="nota">El tiempo es el minuto dentro del video de ese set. Busca unos segundos antes para ver la jugada completa.</p>
-      ${MARCAS.map(m => `<div class="marca"><time>${m.seg != null ? fmtT(m.seg) : hora(m.hora)}</time><div><small>${m.archivo ? esc(m.archivo) : 'Sin grabar'} · Set ${m.set} · ${esc(A.corto)} ${m.A}-${m.B} ${esc(B.corto)}</small><input data-mk="${m.id}" value="${esc(m.nota)}" placeholder="Nota (ej. ataque de Sofía por zona 4)"></div><button data-a="borrarMarca" data-id="${m.id}" aria-label="Borrar marca">×</button></div>`).join('')}
+    if (!S.mk.length) return { html: '<p class="nota">Toca ★ Marcar durante el partido cuando pase una jugada que quieras revisar, desde cualquiera de los dos celulares. En el celular que graba aparecerá el minuto exacto dentro de cada video.</p>' };
+    const filas = S.mk.map(m => { const u = MODO === 'grabar' ? ubicar(m) : null;
+      return `<div class="marca"><time>${u ? fmtT(u.seg) : hora(m.h)}</time><div><small>${u ? esc(u.archivo) : 'Hora del reloj'} · Set ${esc(m.set)} · ${esc(A.corto)} ${esc(m.A)}-${esc(m.B)} ${esc(B.corto)}</small><input data-mk="${esc(m.id)}" value="${esc(m.nota)}" placeholder="Nota (ej. ataque de Sofía por zona 4)"></div><button data-a="borrarMarca" data-id="${esc(m.id)}" aria-label="Borrar marca">×</button></div>`; }).join('');
+    return { html: `<p class="nota">${MODO === 'grabar' ? 'El tiempo es el minuto dentro del video de ese set. Busca unos segundos antes para ver la jugada completa.' : 'Aquí ves la hora de cada jugada. El minuto exacto dentro del video aparece en el celular que graba.'}</p>${filas}
       <div class="botonera" style="margin-top:12px"><button class="btn" data-a="copiarMarcas">Copiar lista</button><button class="btn" data-a="bajarMarcas">Descargar .txt</button><button class="btn" data-a="borrarMarcas">Borrar todas</button></div>` };
+  },
+  enlace(extra) {
+    const conectado = ENL.on && apiOk();
+    const est = { ok: 'Enlazado y al día', error: 'Sin señal, reintentando…', clave: 'La clave no coincide', off: 'Sin enlazar', conectando: 'Conectando…' }[ENL.est] || '';
+    return { html: `${extra ? `<p class="alerta">${esc(extra)}</p>` : ''}
+      <p class="nota">${MODO === 'grabar' ? 'Conecta otro celular para anotar el marcador a distancia mientras este graba.' : 'Este celular maneja el marcador del celular que graba.'} Los dos necesitan internet. Si se corta, cada uno sigue funcionando y se ponen al día cuando vuelve la señal.</p>
+      <label class="f"><span>Dirección del Apps Script (termina en /exec)</span><input data-enl="api" value="${esc(ENL.api)}" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off"></label>
+      <div class="fila2"><label class="f"><span>Clave</span><input data-enl="clave" type="password" value="${esc(ENL.clave)}" autocomplete="off"></label>
+      <label class="f"><span>Código del partido</span><input data-enl="p" value="${esc(ENL.p)}" autocomplete="off"></label></div>
+      ${MODO === 'grabar' ? `<label class="sw"><input type="checkbox" data-enl="rol" ${ENL.rol === 'graba' ? 'checked' : ''}><span><b>Solo grabar en este celular</b><small>Oculta los botones: los puntos los anota el otro celular. Si se corta la señal, los botones vuelven a aparecer.</small></span></label>` : ''}
+      <p class="nota" style="margin-top:12px"><b style="color:var(--ink)">Estado:</b> ${conectado ? esc(est) : 'Sin enlazar'}</p>
+      <div class="botonera">${conectado ? '<button class="btn" data-a="desconectar">Desconectar</button>' : '<button class="btn pri" data-a="conectar">Conectar</button>'}
+      ${MODO === 'grabar' ? '<button class="btn" data-a="compartirCtl">Enviar enlace al otro celular</button>' : ''}</div>
+      ${MODO === 'grabar' ? '<ol class="pasos"><li>Pega la dirección del Apps Script y la clave, y toca Conectar.</li><li>Toca «Enviar enlace al otro celular» y mándalo por WhatsApp.</li><li>En el otro celular abre el enlace, escribe la misma clave y toca Conectar.</li></ol>' : ''}` };
   },
   comenzar() {
     const n = S.fase === 'entre' ? S.set.n + 1 : 1, dec = S.cfg.mejorDe > 1 && n === S.cfg.mejorDe;
@@ -774,7 +913,8 @@ const HOJAS = {
     return { titulo: n === 1 ? 'Comenzar partido' : `Comenzar set ${n}`, html: `<p class="nota">${dec ? 'Set decisivo: se sortea quién saca.' : n === 1 ? '¿Quién saca primero?' : 'Por reglamento saca primero el equipo que recibió al inicio del set anterior.'}</p>
       <div class="dos">${['A', 'B'].map(t => `<button class="eleg ${t === sel ? 'on' : ''}" data-a="elegSaca" data-t="${t}" style="--c:${S.eq[t].color}">${BALON}<b>${esc(S.eq[t].nombre)}</b><small>${t === sel ? 'saca' : 'recibe'}</small></button>`).join('')}</div>
       <h3>Formación de ${esc(e.corto)}</h3><div class="res">${resumen}</div><button class="btn" data-a="tab" data-k="formacion">Editar formación</button>
-      ${!REC.activo && CAM.stream ? `<button class="btn pri ancho" data-a="comenzarOk" data-t="${sel}" data-grabar="1">● Comenzar y grabar</button><button class="btn ancho" data-a="comenzarOk" data-t="${sel}">Comenzar sin grabar</button>` : `<button class="btn pri ancho" data-a="comenzarOk" data-t="${sel}">${n === 1 ? 'Comenzar partido' : 'Comenzar set ' + n}</button>`}` };
+      ${MODO === 'control' && ENL.on && !(S.grab && S.grab.on) ? '<p class="alerta" style="margin-top:12px">Ojo: el celular que graba todavía no está grabando.</p>' : ''}
+      ${MODO === 'grabar' && !REC.activo && CAM.stream ? `<button class="btn pri ancho" data-a="comenzarOk" data-t="${sel}" data-grabar="1">● Comenzar y grabar</button><button class="btn ancho" data-a="comenzarOk" data-t="${sel}">Comenzar sin grabar</button>` : `<button class="btn pri ancho" data-a="comenzarOk" data-t="${sel}">${n === 1 ? 'Comenzar partido' : 'Comenzar set ' + n}</button>`}` };
   },
   nuevo() {
     return { titulo: 'Nuevo partido', html: `<p class="nota">Se reinicia el marcador. Se mantienen tu nómina, la formación y los datos del evento; solo cambia el rival si hace falta. Los videos y jugadas guardados no se borran.</p><button class="btn pri ancho" data-a="nuevoOk">Empezar nuevo partido</button>` };
@@ -843,7 +983,7 @@ async function copiar(txt) {
    Acciones
    ============================================================ */
 let ultToque = 0;
-const equipoDe = b => b.dataset.lado === 'izq' ? S.lado : otro(S.lado);
+const equipoDe = b => b.dataset.t || (b.dataset.lado === 'izq' ? S.lado : otro(S.lado));
 const ACC = {
   punto(b) { const ahora = Date.now(); if (ahora - ultToque < 600) return; ultToque = ahora; const t = equipoDe(b); if (navigator.vibrate) navigator.vibrate(25); hacer(S => { if (S.fase !== 'juego') return false; punto(S, t); }); },
   tiempo(b) { const t = equipoDe(b); if (!hacer(S => S.fase === 'juego' ? tiempo(S, t) : false)) toast(`${S.eq[t].corto} ya usó sus 2 tiempos`); },
@@ -854,7 +994,7 @@ const ACC = {
   cambioOk(b) { if (hacer(S => cambio(S, +b.dataset.i, +b.dataset.n))) cerrarHoja(); else toast('La líbero solo entra en zonas 1, 5 o 6'); },
   libSale() { hacer(S => { S.eq.A.lib = null; }); cerrarHoja(); },
   marcar() { marcar(); },
-  nota(b) { const m = MARCAS.find(x => x.id === +b.dataset.id); if (m) { m.nota = b.dataset.v; LS.set('graba_marcas', MARCAS); toast('Jugada: ' + m.nota); } $('#chips').hidden = true; },
+  nota(b) { const id = b.dataset.id, v = b.dataset.v; hacer(S => { const m = S.mk.find(x => x.id === id); if (!m) return false; m.nota = v; }, false); toast('Jugada: ' + v); $('#chips').hidden = true; },
   rec() {
     if (!REC.activo) { grabar(); return; }
     if (Date.now() < REC.confirma) { REC.confirma = 0; detener(); return; }
@@ -868,7 +1008,7 @@ const ACC = {
   elegSaca(b) { HOJA.saca = b.dataset.t; pintarHoja(); },
   comenzarOk(b) { const t = b.dataset.t, g = b.dataset.grabar; hacer(S => comenzar(S, t)); cerrarHoja(); toast(`Saca ${S.eq[t].corto}`); if (g) grabar(); },
   nuevo() { abrirHoja('nuevo'); },
-  nuevoOk() { S = estadoNuevo(S); PILA = []; LS.set('graba_pila', PILA); LS.set('graba_estado', S); pintarUI(); abrirHoja('equipos'); toast('Nuevo partido listo'); },
+  nuevoOk() { const prev = S.fase; S = estadoNuevo(S); if (MODO === 'grabar') S.grab = { on: REC.activo, t: REC.inicio }; S.rev--; guardado(prev); abrirHoja('equipos'); toast('Nuevo partido listo'); },
   cambiarSaque() { if (S.fase !== 'juego') { toast('No hay un set en juego'); return; } hacer(S => { S.set.saca = otro(S.set.saca); }); toast(`Ahora saca ${S.eq[S.set.saca].corto}`); },
   invertir() { hacer(S => { S.lado = otro(S.lado); }, false); toast('Lados invertidos'); },
   terminarSet(b) { if (S.fase !== 'juego') { toast('No hay un set en juego'); return; } if (S.set.A === S.set.B) { toast('El set está empatado'); return; } if (!confirmar(b)) return; hacer(S => cerrarSet(S, S.set.A > S.set.B ? 'A' : 'B')); cerrarHoja(); },
@@ -882,8 +1022,16 @@ const ACC = {
   async borrarVideo(b) { if (!confirmar(b)) return; try { await ALMAC.dir.removeEntry(b.dataset.n); toast('Video borrado de la app'); } catch (e) { toast('No se pudo borrar: ' + e.message); } llenarVideos(); revisarPendientes(); },
   copiarMarcas() { copiar(textoMarcas()); },
   bajarMarcas() { bajar(new Blob([textoMarcas()], { type: 'text/plain;charset=utf-8' }), `jugadas_${limpio(S.eq.A.corto)}-vs-${limpio(S.eq.B.corto)}.txt`); },
-  borrarMarca(b) { MARCAS = MARCAS.filter(m => m.id !== +b.dataset.id); LS.set('graba_marcas', MARCAS); pintarHoja(); },
-  borrarMarcas(b) { if (!confirmar(b)) return; MARCAS = []; LS.set('graba_marcas', MARCAS); pintarHoja(); }
+  borrarMarca(b) { const id = b.dataset.id; hacer(S => { S.mk = S.mk.filter(m => m.id !== id); }, false); pintarHoja(); },
+  borrarMarcas(b) { if (!confirmar(b)) return; hacer(S => { S.mk = []; }, false); pintarHoja(); },
+  conectar() { conectarEnlace(true); },
+  desconectar() { ENL.on = false; guardarEnlace(); clearTimeout(ENL.tm); ENL.est = 'off'; pintarEnlace(); pintarUI(); pintarHoja(); toast('Enlace desconectado'); },
+  async compartirCtl() {
+    if (!apiOk() || !ENL.p) { toast('Primero pega la dirección del Apps Script'); return; }
+    const url = `${location.origin}${location.pathname}?modo=control&p=${encodeURIComponent(ENL.p)}&api=${encodeURIComponent(ENL.api)}`;
+    try { if (navigator.share) { await navigator.share({ title: 'Control del marcador', text: 'Abre este enlace en el celular que va a anotar el marcador:', url }); return; } } catch (e) { if (e.name === 'AbortError') return; }
+    copiar(url);
+  }
 };
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b || b.disabled) return;
@@ -895,20 +1043,124 @@ $('#hoja').addEventListener('change', e => {
   const el = e.target;
   if (el.dataset.k) aplicarCampo(el.dataset.k, el);
   else if (el.dataset.cfg) aplicarCfg(el.dataset.cfg, el);
-  else if (el.dataset.mk) { const m = MARCAS.find(x => x.id === +el.dataset.mk); if (m) { m.nota = el.value.slice(0, 120); LS.set('graba_marcas', MARCAS); } }
+  else if (el.dataset.mk) { const id = el.dataset.mk, v = el.value.slice(0, 120); hacer(S => { const m = S.mk.find(x => x.id === id); if (!m) return false; m.nota = v; }, false); }
+  else if (el.dataset.enl) {
+    const k = el.dataset.enl;
+    if (k === 'rol') ENL.rol = el.checked ? 'graba' : 'anota';
+    else if (k === 'p') ENL.p = codigoOk(el.value) || ENL.p;
+    else ENL[k] = el.value.trim();
+    guardarEnlace(); pintarUI();
+    if (k !== 'rol' && ENL.on) conectarEnlace(false);
+  }
 });
 $('#hoja').addEventListener('input', e => { if (e.target.id === 'zoom' && CAM.track) { CAM.zoomV = +e.target.value; CAM.track.applyConstraints({ advanced: [{ zoom: CAM.zoomV }] }).catch(() => {}); } });
 document.addEventListener('keydown', e => {
   if (HOJA || /INPUT|TEXTAREA|SELECT/.test(document.activeElement && document.activeElement.tagName)) return;
   const k = e.key;
-  if (k === 'ArrowLeft' || k === 'ArrowRight') { e.preventDefault(); ultToque = 0; ACC.punto({ dataset: { lado: k === 'ArrowLeft' ? 'izq' : 'der' } }); }
+  if (k === 'ArrowLeft' || k === 'ArrowRight') { e.preventDefault(); ultToque = 0; ACC.punto({ dataset: MODO === 'control' ? { t: k === 'ArrowLeft' ? 'A' : 'B' } : { lado: k === 'ArrowLeft' ? 'izq' : 'der' } }); }
   else if (k === 'Backspace' || k === 'z' || k === 'Z') { e.preventDefault(); deshacer(); }
   else if (k === 'm' || k === 'M' || k === 'Enter') { e.preventDefault(); marcar(); }
 });
 
 /* ============================================================
+   Enlace entre celulares (por internet, a través del Apps Script)
+   Cada cambio lleva un número de versión: siempre gana la versión más nueva.
+   ============================================================ */
+const ENL = { api: '', clave: '', p: '', on: false, rol: 'anota', ...LS.get('graba_enlace', {}), est: 'off', vuelo: false, pend: false, fallos: 0, tm: 0, tr: 0 };
+const apiOk = () => /^https:\/\/script\.google(usercontent)?\.com\//.test(ENL.api) || (LOCAL && /^http:\/\//.test(ENL.api));
+const codigoOk = s => String(s || '').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 30);
+function guardarEnlace() { LS.set('graba_enlace', { api: ENL.api, clave: ENL.clave, p: ENL.p, on: ENL.on, rol: ENL.rol }); }
+if (!ENL.p) ENL.p = Array.from({ length: 6 }, () => 'abcdefghjkmnpqrstuvwxyz23456789'[Math.floor(Math.random() * 31)]).join('');
+if (Q.get('api')) ENL.api = Q.get('api').trim();             // enlace recibido por WhatsApp: ?modo=control&p=…&api=…
+if (Q.get('p')) ENL.p = codigoOk(Q.get('p')) || ENL.p;
+if (Q.get('api') || Q.get('p')) { if (MODO === 'control' && apiOk()) ENL.on = true; history.replaceState(null, '', location.pathname + (MODO === 'control' ? '?modo=control' : '')); }
+guardarEnlace();
+const urlLeer = desde => ENL.api + (ENL.api.includes('?') ? '&' : '?') + 'p=' + encodeURIComponent(ENL.p) + '&desde=' + desde + '&_=' + Date.now();
+async function leerServidor(desde) {
+  const r = await fetch(urlLeer(desde), { cache: 'no-store' }); const j = await r.json();
+  if (!j || !j.ok) throw new Error((j && j.error) || 'respuesta'); return j;
+}
+function pintarEnlace() {
+  const txt = { ok: 'Enlazado', error: 'Sin señal', clave: 'Revisa la clave', conectando: 'Conectando…' }[ENL.est] || 'Sin enlazar';
+  const cls = ENL.est === 'ok' ? 'ok' : (ENL.est === 'error' || ENL.est === 'clave') ? 'bad' : '';
+  for (const id of ['enlChip', 'enlEst']) {
+    const el = document.getElementById(id); if (!el) continue;
+    el.className = 'chipE ' + cls; el.innerHTML = `<i></i>${txt}`; if (id === 'enlChip') el.hidden = !ENL.on;
+  }
+}
+function marcarEst(e) { ENL.est = e; pintarEnlace(); if (MODO === 'grabar' && ENL.rol === 'graba') pintarUI(); }
+function adoptar(est, aviso) {
+  const nuevo = normalizar(est); if (!nuevo) return;
+  const prev = S.fase; S = nuevo;
+  LS.set('graba_estado', S); trasCambio(prev); capaSucia = true;
+  // el celular que graba siempre informa si está grabando
+  if (MODO === 'grabar' && !!(S.grab && S.grab.on) !== REC.activo) { S.grab = { on: REC.activo, t: REC.inicio }; S.rev++; S.tc = Date.now(); S.by = DEV; LS.set('graba_estado', S); empujar(); }
+  if (HOJA && ['comenzar', 'cambio', 'nuevo'].includes(HOJA.tab)) cerrarHoja();
+  pintarUI();
+  if (aviso && S.by !== DEV) toast('Se tomó el cambio del otro celular');
+}
+function empujar() { if (!ENL.on) return; ENL.pend = true; bucleEnlace(); }
+async function bucleEnlace() {
+  if (!ENL.on || !apiOk() || ENL.vuelo || !ENL.pend) return;
+  if (!ENL.clave) { marcarEst('clave'); return; }
+  ENL.vuelo = true; ENL.pend = false;
+  const cuerpo = JSON.stringify({ clave: ENL.clave, p: ENL.p, estado: S }), revEnviada = S.rev;
+  try {
+    const r = await fetch(ENL.api, { method: 'POST', body: cuerpo }); const j = await r.json();
+    if (!j.ok) {
+      if (j.error === 'clave') { ENL.vuelo = false; ENL.pend = true; marcarEst('clave'); return; }
+      throw new Error(j.error || 'error');
+    }
+    ENL.vuelo = false;
+    if (j.ignorado) {   // el otro celular cambió algo al mismo tiempo: queda lo del servidor
+      const s = await leerServidor(-1);
+      if (s.estado && s.estado.rev >= S.rev) adoptar(s.estado, true); else if (S.rev > revEnviada) ENL.pend = true;
+    }
+    ENL.fallos = 0; marcarEst('ok');
+    if (ENL.pend) bucleEnlace();
+  } catch (e) {
+    ENL.vuelo = false; ENL.pend = true; ENL.fallos++; marcarEst('error');
+    clearTimeout(ENL.tr); ENL.tr = setTimeout(bucleEnlace, Math.min(10000, 1500 * ENL.fallos));
+  }
+}
+async function sondearEnlace() {
+  clearTimeout(ENL.tm);
+  if (!ENL.on || !apiOk()) return;
+  if (!ENL.vuelo && !ENL.pend) {
+    try {
+      const j = await leerServidor(S.rev);
+      const volvio = ENL.fallos > 0; ENL.fallos = 0;
+      if (ENL.est !== 'clave' && (ENL.est !== 'ok' || volvio)) marcarEst('ok');
+      if (j.estado && j.estado.rev > S.rev && !ENL.vuelo && !ENL.pend) adoptar(j.estado, false);
+    } catch (e) { ENL.fallos++; marcarEst('error'); }
+  }
+  ENL.tm = setTimeout(sondearEnlace, document.hidden ? 5000 : MODO === 'control' ? 2000 : 1500);
+}
+async function conectarEnlace(manual) {
+  if (!apiOk()) { if (manual) toast('La dirección debe empezar con https://script.google.com/'); return; }
+  if (!ENL.clave) { abrirHoja('enlace', 'Escribe la clave para conectar.'); return; }
+  ENL.on = true; guardarEnlace(); marcarEst('conectando'); clearTimeout(ENL.tm);
+  try {
+    const pr = await fetch(ENL.api, { method: 'POST', body: JSON.stringify({ clave: ENL.clave, p: ENL.p, soloProbar: true }) }).then(r => r.json());
+    if (!pr.ok) {
+      marcarEst(pr.error === 'clave' ? 'clave' : 'error');
+      if (pr.error === 'clave') toast('La clave no coincide con la del Apps Script');
+      if (HOJA && HOJA.tab === 'enlace') pintarHoja(); return;
+    }
+    const j = await leerServidor(-1), srv = j.estado ? normalizar(j.estado) : null;
+    if (MODO === 'control' ? srv : (srv && srv.mid === S.mid && srv.rev > S.rev)) adoptar(srv, false);   // seguir el partido que ya está en curso
+    else { S.rev = Math.max(S.rev, j.rev || 0); guardado(S.fase); }                                       // este celular inicia el partido
+    ENL.fallos = 0; marcarEst('ok'); if (manual) toast('Enlazado');
+  } catch (e) { ENL.fallos++; marcarEst('error'); if (manual) toast('No se pudo conectar. Revisa la señal y la dirección.'); }
+  if (HOJA && HOJA.tab === 'enlace') pintarHoja();
+  sondearEnlace();
+}
+addEventListener('online', () => { if (ENL.on) { bucleEnlace(); sondearEnlace(); } });
+
+/* ============================================================
    Arranque
    ============================================================ */
+if (MODO === 'control') { montarControl(); document.title = 'Control del marcador'; }
 fijarTamano();
 pintarUI();
 requestAnimationFrame(cuadro);
@@ -917,6 +1169,8 @@ if (document.fonts) {
     .then(() => { capaSucia = true; });
 }
 prepararAlmacen().then(revisarPendientes);
+if (ENL.on) conectarEnlace(false);
+else if (MODO === 'control') abrirHoja('enlace', apiOk() ? 'Escribe la clave y toca Conectar.' : 'Abre el enlace que te enviaron desde el celular que graba, o pega aquí la dirección del Apps Script.');
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 </script>

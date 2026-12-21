@@ -1,5 +1,5 @@
 // Alborada Graba · guarda la página en el teléfono para que abra aunque el gimnasio no tenga señal.
-const CACHE = 'alborada-graba-v1';
+const CACHE = 'alborada-graba-v2';
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./', './index.html'])).then(() => self.skipWaiting()));
