@@ -244,16 +244,16 @@ function estadoNuevo(prev) {
     v: 3, mid: Date.now().toString(36), rev: (prev && prev.rev || 0) + 1, tc: 0, by: '',
     mk: prev ? clon(prev.mk || []) : [], pila: [], grab: prev ? clon(prev.grab || { on: false, t: 0 }) : { on: false, t: 0 },
     info: { evento: '', categoria: '', fase: '', lugar: '' },
-    cfg: { mejorDe: 3, pts: 25, ptsDec: 15 },
+    cfg: { mejorDe: 3, pts: 25, ptsDec: 15, libSaca: false },
     lado: 'A',
-    eq: { A: { nombre: 'Alborada Linares', corto: 'ALB', color: '#ff7a1a', jug: [], form: Z6(), rot: Z6(), lib: null, t: 0 },
+    eq: { A: { nombre: 'Alborada Linares', corto: 'ALB', color: '#ff7a1a', jug: [], form: Z6(), rot: Z6(), lib: null, t: 0, nc: 0 },
           B: { nombre: 'Rival', corto: 'RIV', color: '#2f6fde', t: 0 } },
     sets: [], set: { n: 1, A: 0, B: 0, sec: '', saca: 'A', inicio: 'A' },
-    fase: 'previa', ver: { datos: true, rot: true, avisos: true, tarjetas: true }, msg: null
+    fase: 'previa', ver: { datos: true, rot: true, cambios: true, avisos: true, tarjetas: true }, msg: null
   };
   if (prev) {
-    S.info = clon(prev.info); S.cfg = clon(prev.cfg); S.ver = clon(prev.ver);
-    S.eq.A = { ...clon(prev.eq.A), rot: clon(prev.eq.A.form), lib: null, t: 0 };
+    S.info = clon(prev.info); S.cfg = { ...S.cfg, ...clon(prev.cfg) }; S.ver = { ...S.ver, ...clon(prev.ver) };
+    S.eq.A = { ...clon(prev.eq.A), rot: clon(prev.eq.A.form), lib: null, t: 0, nc: 0 };
     S.eq.B = { ...clon(prev.eq.B), t: 0 };
   }
   return S;
@@ -307,16 +307,25 @@ function etiqueta(S) {
   return null;
 }
 let avisoPend = '';
-function rotar(S, dir) {
+// Líbero (reglamento): entra solo por una jugadora de la fila de atrás (zonas 1, 6 y 5) y sale cuando esa
+// jugadora rota a la red (zona 4). Su entrada no cuenta como cambio. No saca, salvo que la liga lo permita.
+function rotar(S, dir, enJuego) {
   const eq = S.eq.A; if (!hayRot(eq)) return;
   eq.rot = dir > 0 ? eq.rot.slice(1).concat(eq.rot[0]) : [eq.rot[5]].concat(eq.rot.slice(0, 5));
-  if (eq.lib) { const i = eq.rot.indexOf(eq.lib.por); if (i < 0 || ADELANTE.includes(i)) { avisoPend = `Sale la líbero ${eq.lib.n}, vuelve ${eq.lib.por}`; eq.lib = null; } }
+  if (eq.lib) {
+    const i = eq.rot.indexOf(eq.lib.por);
+    if (i < 0 || ADELANTE.includes(i)) {
+      avisoPend = `Sale la líbero ${eq.lib.n}, vuelve ${eq.lib.por}`;
+      if (enJuego) S.msg = { k: 'libero', tipo: 'sale', sale: eq.lib.n, vuelve: eq.lib.por, c: 'A', t: Date.now(), dur: 6 };
+      eq.lib = null;
+    }
+  }
 }
 function punto(S, t) {
   const s = S.set, o = otro(t);
   s[t]++; s.sec += t;
-  if (s.saca !== t) { s.saca = t; if (t === 'A') rotar(S, 1); }
-  if (S.msg && S.msg.k === 'tiempo') S.msg = null;
+  if (S.msg && (S.msg.k === 'tiempo' || S.msg.k === 'libero')) S.msg = null;
+  if (s.saca !== t) { s.saca = t; if (t === 'A') rotar(S, 1, true); }
   if (esDec(S) && !s.c8 && Math.max(s.A, s.B) === Math.ceil(S.cfg.ptsDec / 2)) { s.c8 = 1; S.lado = otro(S.lado); avisoPend = 'Cambio de lado (set decisivo)'; }
   if (s[t] >= meta(S) && s[t] - s[o] >= 2) cerrarSet(S, t);
 }
@@ -327,25 +336,37 @@ function cerrarSet(S, t) {
 function comenzar(S, saca) {
   if (S.fase === 'entre') { S.set = { n: S.set.n + 1, A: 0, B: 0, sec: '', saca, inicio: saca }; S.lado = otro(S.lado); }
   else { S.set = { n: 1, A: 0, B: 0, sec: '', saca, inicio: saca }; S.sets = []; }
-  const eq = S.eq.A; eq.rot = clon(eq.form); eq.lib = null; eq.t = 0; S.eq.B.t = 0;
+  const eq = S.eq.A; eq.rot = clon(eq.form); eq.lib = null; eq.t = 0; eq.nc = 0; S.eq.B.t = 0;
   S.fase = 'juego'; S.msg = null;
 }
 function tiempo(S, t) {
   const eq = S.eq[t]; if (eq.t >= 2) return false;
   eq.t++; S.msg = { k: 'tiempo', txt: 'Tiempo', sub: eq.nombre, c: t, t: Date.now(), dur: 30, cd: 1 };
 }
+// Devuelve un motivo si el cambio no se puede hacer: 'zona' (líbero fuera de la fila de atrás) o 'saca' (líbero en zona 1 al sacar)
 function cambio(S, i, n) {
-  const eq = S.eq.A, z = enZona(eq, i);
-  if (esLib(eq, n)) { if (!ATRAS.includes(i) || eq.rot[i] == null) return false; eq.lib = { n, por: eq.rot[i] }; return; }
+  const eq = S.eq.A, z = enZona(eq, i), ahora = Date.now();
+  if (esLib(eq, n)) {
+    if (!ATRAS.includes(i) || eq.rot[i] == null) return 'zona';
+    if (i === 0 && S.fase === 'juego' && S.set.saca === 'A' && !S.cfg.libSaca) return 'saca';
+    const otraLib = z.lib ? z.n : null;
+    eq.lib = { n, por: eq.rot[i] };
+    S.msg = otraLib != null
+      ? { k: 'libero', tipo: 'cambia', sale: otraLib, entra: n, c: 'A', t: ahora, dur: 6 }
+      : { k: 'libero', tipo: 'entra', entra: n, por: eq.rot[i], c: 'A', t: ahora, dur: 6 };
+    return;
+  }
+  // cambio reglamentario: si en esa zona estaba la líbero, primero vuelve la titular y el cambio es por ella
+  const sale = eq.rot[i];
   if (z.lib) eq.lib = null;
-  eq.rot[i] = n;
-  S.msg = { k: 'cambio', txt: 'Cambio', sub: `Entra ${conNombre(eq, n)} · Sale ${conNombre(eq, z.n)}`, c: 'A', t: Date.now(), dur: 8 };
+  eq.rot[i] = n; eq.nc = (eq.nc || 0) + 1;
+  S.msg = { k: 'cambio', sale, entra: n, nc: eq.nc, c: 'A', t: ahora, dur: 8 };
 }
 const msgVivo = ahora => !!(S.msg && ahora - S.msg.t > -5000 && ahora - S.msg.t < (S.msg.dur || 8) * 1000);
 const restante = ahora => Math.max(0, Math.ceil(((S.msg.dur || 8) * 1000 - (ahora - S.msg.t)) / 1000));
 
 /* ---------- hacer / deshacer ---------- */
-function foto() { const A = S.eq.A; return JSON.stringify({ set: S.set, sets: S.sets, fase: S.fase, lado: S.lado, rot: A.rot, lib: A.lib, tA: A.t, tB: S.eq.B.t }); }
+function foto() { const A = S.eq.A; return JSON.stringify({ set: S.set, sets: S.sets, fase: S.fase, lado: S.lado, rot: A.rot, lib: A.lib, tA: A.t, tB: S.eq.B.t, nc: A.nc || 0 }); }
 // Cada cambio sube el número de versión (rev); el otro celular toma siempre la versión más nueva.
 function trasCambio(prevFase) {
   if (MODO !== 'grabar') return;
@@ -368,7 +389,7 @@ function deshacer() {
   if (!S.pila.length) { toast('No hay nada que deshacer'); return; }
   const prev = S.fase, o = JSON.parse(S.pila.pop());
   Object.assign(S, { set: o.set, sets: o.sets, fase: o.fase, lado: o.lado, msg: null });
-  S.eq.A.rot = o.rot; S.eq.A.lib = o.lib; S.eq.A.t = o.tA; S.eq.B.t = o.tB;
+  S.eq.A.rot = o.rot; S.eq.A.lib = o.lib; S.eq.A.t = o.tA; S.eq.B.t = o.tB; S.eq.A.nc = o.nc || 0;
   guardado(prev); toast('Deshecho');
 }
 
@@ -463,7 +484,8 @@ function dibujarCancha(c) {
     c.font = fuente(700, .75); c.fillStyle = sa ? tc : 'rgba(255,255,255,.45)'; c.fillText(i + 1, x + .3 * u, y + .55 * u);
     c.textAlign = 'center'; c.fillStyle = sa ? tc : '#fff'; c.font = fuente(800, 1.8);
     c.fillText(z.n ?? '–', x + cw / 2, y + (nom ? 1.4 : 1.8) * u);
-    if (nom) { c.font = fuente(600, .78, FB); c.fillStyle = sa ? tc : '#c9cfd8'; c.fillText(ajustar(c, nom, cw - .3 * u), x + cw / 2, y + 2.75 * u); }
+    if (z.lib) { c.font = fuente(700, .8, FB); c.fillStyle = sa ? tc : '#ffd23f'; c.fillText(ajustar(c, `L · por ${eq.lib.por}`, cw - .3 * u), x + cw / 2, y + 2.75 * u); }
+    else if (nom) { c.font = fuente(600, .78, FB); c.fillStyle = sa ? tc : '#c9cfd8'; c.fillText(ajustar(c, nom, cw - .3 * u), x + cw / 2, y + 2.75 * u); }
     c.textAlign = 'left';
   });
   const sc = enZona(eq, 0).n;
@@ -522,6 +544,45 @@ function dibujarTarjeta(c) {
   }
   c.textAlign = 'left';
 }
+// Gráfico de cambio (estilo TV): encabezado con el equipo y filas ▼ SALE / ▲ ENTRA con número y nombre completo.
+// La líbero usa el mismo formato en amarillo: entra por / sale y vuelve / cambio de líbero.
+function dibujarCambio(c, ahora) {
+  const m = S.msg, eq = S.eq.A, ed = ahora - m.t;
+  const nombre = n => { const j = jug(eq, n); return (j && j.nom ? j.nom : '').toUpperCase(); };
+  const esLibMsg = m.k === 'libero';
+  const color = esLibMsg ? '#ffd23f' : eq.color, tc = tinta(color);
+  const cab = esLibMsg ? `LÍBERO · ${String(eq.corto).toUpperCase()}` : `CAMBIO · ${String(eq.corto).toUpperCase()}`;
+  const extra = esLibMsg ? '' : (m.nc ? `${m.nc}/6` : '');
+  const filas = [];   // [flecha, etiqueta, número, nombre]
+  if (esLibMsg && m.tipo === 'entra') { filas.push(['▲', 'ENTRA', m.entra, nombre(m.entra)]); filas.push(['⇄', 'POR', m.por, nombre(m.por)]); }
+  else if (esLibMsg && m.tipo === 'sale') { filas.push(['▼', 'SALE', m.sale, nombre(m.sale)]); filas.push(['▲', 'VUELVE', m.vuelve, nombre(m.vuelve)]); }
+  else { filas.push(['▼', 'SALE', m.sale, nombre(m.sale)]); filas.push(['▲', 'ENTRA', m.entra, nombre(m.entra)]); }
+  const fh = 2.7 * u, hh = 1.9 * u, w = 31 * u, h = hh + fh * filas.length, x = (W - w) / 2;
+  const p = Math.min(1, Math.max(0, ed) / 450), ease = 1 - Math.pow(1 - p, 3), y = H - 2.2 * u - h + (1 - ease) * (h + 3 * u);
+  c.save(); c.globalAlpha = ease;
+  sombra(c, 1); c.fillStyle = 'rgba(13,15,19,.95)'; rr(c, x, y, w, h, .6 * u); c.fill(); sombra(c, 0);
+  c.save(); rr(c, x, y, w, h, .6 * u); c.clip();
+  c.fillStyle = color; c.fillRect(x, y, w, hh);
+  c.font = fuente(800, 1.25); espacio(c, `${(.08 * u).toFixed(1)}px`); c.fillStyle = tc; c.fillText(cab, x + u, y + hh / 2 + .05 * u);
+  if (extra) { c.textAlign = 'right'; c.fillText(extra, x + w - u, y + hh / 2 + .05 * u); c.textAlign = 'left'; }
+  espacio(c, '0px');
+  filas.forEach(([fl, et, num, nom], k) => {
+    const fy = y + hh + fh * k, cy = fy + fh / 2;
+    if (k) { c.fillStyle = 'rgba(255,255,255,.1)'; c.fillRect(x, fy, w, .06 * u); }
+    const colFl = fl === '▼' ? '#ff5a5f' : fl === '▲' ? '#3ddc84' : '#ffd23f';
+    // flecha dibujada (no depende de la fuente)
+    c.fillStyle = colFl; c.beginPath();
+    const ax = x + 1.5 * u, s = .55 * u;
+    if (fl === '▼') { c.moveTo(ax - s, cy - s * .6); c.lineTo(ax + s, cy - s * .6); c.lineTo(ax, cy + s * .7); }
+    else if (fl === '▲') { c.moveTo(ax - s, cy + s * .6); c.lineTo(ax + s, cy + s * .6); c.lineTo(ax, cy - s * .7); }
+    else { c.arc(ax, cy, s * .55, 0, Math.PI * 2); }
+    c.fill();
+    c.font = fuente(700, 1.05); c.fillStyle = colFl; c.fillText(et, x + 2.7 * u, cy + .05 * u);
+    c.font = fuente(800, 1.9); c.fillStyle = '#fff'; c.textAlign = 'right'; c.fillText(num ?? '–', x + 9.6 * u, cy + .08 * u); c.textAlign = 'left';
+    c.font = fuente(700, 1.5); c.fillStyle = '#e8ebf0'; c.fillText(ajustar(c, nom || '', w - 11.2 * u), x + 10.4 * u, cy + .08 * u);
+  });
+  c.restore(); c.restore();
+}
 function dibujarCapa(ahora) {
   const c = cx; c.clearRect(0, 0, W, H); c.textBaseline = 'middle'; c.textAlign = 'left';
   dibujarBug(c);
@@ -529,7 +590,11 @@ function dibujarCapa(ahora) {
   if (S.ver.tarjetas && S.fase !== 'juego') dibujarTarjeta(c);
   else {
     if (S.ver.rot && S.fase === 'juego') dibujarCancha(c);
-    if (S.ver.avisos && msgVivo(ahora)) dibujarBanda(c, ahora);
+    if (msgVivo(ahora)) {
+      const k = S.msg.k, nuevo = S.msg.entra != null || S.msg.sale != null;
+      if ((k === 'cambio' || k === 'libero') && nuevo) { if (S.ver.cambios) dibujarCambio(c, ahora); }
+      else if (S.ver.avisos) dibujarBanda(c, ahora);
+    }
   }
   capaSucia = false; ultCapa = ahora;
 }
@@ -863,6 +928,7 @@ const HOJAS = {
       <div class="fila3"><label class="f"><span>Formato</span><select data-k="cfg.mejorDe">${[[3, 'Mejor de 3'], [5, 'Mejor de 5'], [1, 'Un set'], [0, 'Sets libres (amistoso)']].map(([v, l]) => `<option value="${v}" ${c.mejorDe === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="f"><span>Puntos por set</span><input type="number" inputmode="numeric" min="5" max="50" data-k="cfg.pts" value="${c.pts}"></label>
       <label class="f"><span>Set decisivo</span><input type="number" inputmode="numeric" min="5" max="50" data-k="cfg.ptsDec" value="${c.ptsDec}"></label></div>
+      <label class="sw"><input type="checkbox" data-k="cfg.libSaca" ${c.libSaca ? 'checked' : ''}><span><b>La líbero puede sacar</b><small>Por reglamento FIVB no saca. Actívalo solo si la liga lo permite.</small></span></label>
       <h3>Correcciones</h3>
       <div class="botonera"><button class="btn" data-a="cambiarSaque">Cambiar quién saca</button><button class="btn" data-a="invertir">Invertir lados</button><button class="btn" data-a="terminarSet">Terminar set ahora</button><button class="btn" data-a="terminarPartido">Terminar partido</button><button class="btn" data-a="nuevo">Nuevo partido</button></div>` };
   },
@@ -888,7 +954,7 @@ const HOJAS = {
   pantalla() {
     const t = (k, l, d) => `<label class="sw"><input type="checkbox" data-k="ver.${k}" ${S.ver[k] ? 'checked' : ''}><span><b>${l}</b><small>${d}</small></span></label>`;
     return { html: `<p class="nota">Lo que queda grabado en el video. El marcador con sets y tiempos siempre aparece.</p>
-      ${t('datos', 'Datos del partido', 'Campeonato, categoría y fecha arriba a la derecha.')}${t('rot', 'Saque y rotación', 'Canchita con los números de tu equipo y quién saca.')}${t('avisos', 'Avisos', 'Tiempo con cuenta regresiva, cambios, punto de set y rachas.')}${t('tarjetas', 'Tarjetas', 'Presentación antes del partido, fin de cada set y resultado final.')}
+      ${t('datos', 'Datos del partido', 'Campeonato, categoría y fecha arriba a la derecha.')}${t('rot', 'Saque y rotación', 'Canchita con los números de tu equipo y quién saca. La líbero aparece en amarillo con «L · por» y la jugadora a la que reemplaza.')}${t('cambios', 'Cambios y líbero', 'En cada cambio: quién sale y quién entra, con número y nombre, y cuántos cambios van en el set. También cuando entra o sale la líbero y por quién.')}${t('avisos', 'Avisos', 'Tiempo con cuenta regresiva, punto de set y rachas.')}${t('tarjetas', 'Tarjetas', 'Presentación antes del partido, fin de cada set y resultado final.')}
       <label class="f" style="margin-top:12px"><span>Tamaño de los gráficos</span><select data-cfg="escala"><option value="1" ${CFG.escala == 1 ? 'selected' : ''}>Normal</option><option value="1.2" ${CFG.escala == 1.2 ? 'selected' : ''}>Grande</option><option value="1.4" ${CFG.escala == 1.4 ? 'selected' : ''}>Muy grande</option></select></label>` };
   },
   grabacion() {
@@ -944,7 +1010,10 @@ const HOJAS = {
     const enCancha = new Set(eq.rot.filter(x => x != null)); if (eq.lib) enCancha.add(eq.lib.n);
     const banca = eq.jug.filter(j => !enCancha.has(j.n) && (!j.l || (ATRAS.includes(i) && eq.rot[i] != null)));
     const sale = z.lib ? `<button class="op sale" data-a="libSale">Sale la líbero ${esc(z.n)} · vuelve ${esc(conNombre(eq, eq.rot[i]))}</button>` : '';
-    return { titulo: `Zona ${i + 1} · sale ${conNombre(eq, z.n)}`, html: `${sale}<p class="nota">¿Quién entra?</p><div class="ops">${banca.map(j => `<button class="op ${j.l ? 'li' : ''}" data-a="cambioOk" data-i="${i}" data-n="${j.n}"><b>${j.n}</b>${esc(j.nom)}${j.l ? ' <small>líbero</small>' : ''}</button>`).join('') || '<p class="nota">No quedan más jugadoras en la nómina.</p>'}</div>` };
+    const nota = !ATRAS.includes(i) ? 'Zona de la red: la líbero no puede entrar aquí.'
+      : (i === 0 && S.fase === 'juego' && S.set.saca === 'A' && !S.cfg.libSaca) ? 'Tu equipo tiene el saque: la líbero no puede entrar en zona 1.'
+      : z.lib ? 'Si eliges a otra jugadora, sale la líbero, vuelve la titular y se cuenta como cambio.' : '';
+    return { titulo: `Zona ${i + 1} · sale ${conNombre(eq, z.n)}`, html: `${sale}<p class="nota">¿Quién entra?${nota ? ' ' + nota : ''}${eq.nc ? ` Cambios en el set: ${eq.nc}/6.` : ''}</p><div class="ops">${banca.map(j => `<button class="op ${j.l ? 'li' : ''}" data-a="cambioOk" data-i="${i}" data-n="${j.n}"><b>${j.n}</b>${esc(j.nom)}${j.l ? ' <small>líbero (no cuenta como cambio)</small>' : ''}</button>`).join('') || '<p class="nota">No quedan más jugadoras en la nómina.</p>'}</div>` };
   }
 };
 function pintarHoja() {
@@ -1010,8 +1079,13 @@ const ACC = {
   deshacer() { deshacer(); },
   cambio() { abrirHoja('cambio'); },
   zona(b) { abrirHoja('cambio', { i: +b.dataset.i }); },
-  cambioOk(b) { if (hacer(S => cambio(S, +b.dataset.i, +b.dataset.n))) cerrarHoja(); else toast('La líbero solo entra en zonas 1, 5 o 6'); },
-  libSale() { hacer(S => { S.eq.A.lib = null; }); cerrarHoja(); },
+  cambioOk(b) {
+    let motivo;
+    hacer(S => { motivo = cambio(S, +b.dataset.i, +b.dataset.n); if (motivo) return false; });
+    if (!motivo) { cerrarHoja(); return; }
+    toast(motivo === 'saca' ? 'Por reglamento la líbero no saca: no puede entrar en zona 1 mientras tu equipo tiene el saque (se puede permitir en Ajustes → Partido).' : 'La líbero solo entra por una jugadora de la fila de atrás (zonas 1, 6 y 5).');
+  },
+  libSale() { hacer(S => { const eq = S.eq.A; if (!eq.lib) return false; S.msg = { k: 'libero', tipo: 'sale', sale: eq.lib.n, vuelve: eq.lib.por, c: 'A', t: Date.now(), dur: 6 }; eq.lib = null; }); cerrarHoja(); },
   marcar() { marcar(); },
   nota(b) { const id = b.dataset.id, v = b.dataset.v; hacer(S => { const m = S.mk.find(x => x.id === id); if (!m) return false; m.nota = v; }, false); toast('Jugada: ' + v); $('#chips').hidden = true; },
   rec() {
